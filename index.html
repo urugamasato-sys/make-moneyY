@@ -1,0 +1,182 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <title>デート貯金アプリ</title>
+
+  <!-- カレンダー -->
+  <link href="https://cdn.jsdelivr.net/npm/fullcalendar@6.1.8/index.global.min.css" rel="stylesheet">
+  <script src="https://cdn.jsdelivr.net/npm/fullcalendar@6.1.8/index.global.min.js"></script>
+
+  <!-- グラフ -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+
+  <!-- Firebase -->
+  <script src="https://www.gstatic.com/firebasejs/10.7.0/firebase-app.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.7.0/firebase-firestore.js"></script>
+</head>
+
+<body>
+
+<h1>デート貯金アプリ</h1>
+
+<!-- 金額入力 -->
+<p>
+  金額: <input id="amount" type="number" value="200">円
+</p>
+
+<p>合計: <span id="total">0</span>円</p>
+
+<p>
+  目標: <input id="goal" type="number">
+  <button onclick="saveGoal()">保存</button>
+</p>
+
+<p>あと: <span id="remain">0</span>円！</p>
+
+<button onclick="addDate()">デートした！</button>
+
+<!-- グラフ -->
+<canvas id="chart" width="300" height="200"></canvas>
+
+<!-- カレンダー -->
+<div id="calendar"></div>
+
+<h2>履歴</h2>
+<ul id="list"></ul>
+
+<script>
+const firebaseConfig = {
+   apiKey: "AIzaSyCGzamakhH4wBwYT0ygiZMGp7BUrvmAqk0",
+  authDomain: "want-moneyyy.firebaseapp.com",
+  projectId: "want-moneyyy",
+  storageBucket: "want-moneyyy.firebasestorage.app",
+  messagingSenderId: "784171195041",
+  appId: "1:784171195041:web:0448fc6d400054c3bf6ee0"
+};
+const app = firebase.initializeApp(firebaseConfig);
+const db = firebase.firestore();
+
+let calendar;
+let chart;
+
+initApp();
+
+function initApp(){
+  calendar = new FullCalendar.Calendar(document.getElementById('calendar'), {
+    initialView: 'dayGridMonth'
+  });
+  calendar.render();
+
+  chart = new Chart(document.getElementById('chart'), {
+    type: 'doughnut',
+    data: {
+      labels: ['貯金', '残り'],
+      datasets: [{
+        data: [0, 10000]
+      }]
+    }
+  });
+
+  loadData();
+}
+
+function saveGoal(){
+  let goal = Number(document.getElementById("goal").value);
+  db.collection("settings").doc("goal").set({value: goal});
+}
+
+function addDate(){
+  let today = new Date().toISOString().split('T')[0];
+  let amount = Number(document.getElementById("amount").value);
+
+  if(amount <= 0){
+    alert("金額を入力して！");
+    return;
+  }
+
+  db.collection("dates").where("date","==",today).get().then(s=>{
+    if(!s.empty){
+      alert("今日は記録済み！");
+      return;
+    }
+
+    let memo = prompt("メモ（任意）");
+
+    db.collection("dates").add({
+      date: today,
+      amount: amount,
+      memo: memo || ""
+    });
+  });
+}
+
+function loadData(){
+  // 目標
+  db.collection("settings").doc("goal").onSnapshot(doc=>{
+    if(doc.exists){
+      document.getElementById("goal").value = doc.data().value;
+    }
+  });
+
+  // データ
+  db.collection("dates").onSnapshot(snapshot=>{
+    let total = 0;
+    let events = [];
+    let listHTML = "";
+
+    snapshot.forEach(doc=>{
+      let d = doc.data();
+      total += d.amount;
+
+      events.push({
+        title:`¥${d.amount}`,
+        start:d.date
+      });
+
+      listHTML += `
+        <li>
+          ${d.date} - ¥${d.amount} - ${d.memo || ""}
+          <button onclick="edit('${doc.id}','${d.memo||""}',${d.amount})">編集</button>
+          <button onclick="del('${doc.id}')">削除</button>
+        </li>
+      `;
+    });
+
+    document.getElementById("list").innerHTML = listHTML;
+    document.getElementById("total").innerText = total;
+
+    let goal = Number(document.getElementById("goal").value || 0);
+    let remain = goal - total;
+    document.getElementById("remain").innerText = remain;
+
+    // グラフ更新
+    chart.data.datasets[0].data = [total, remain > 0 ? remain : 0];
+    chart.update();
+
+    // カレンダー更新
+    calendar.removeAllEvents();
+    calendar.addEventSource(events);
+  });
+}
+
+function edit(id, oldMemo, oldAmount){
+  let newAmount = prompt("金額変更", oldAmount);
+  let newMemo = prompt("メモ変更", oldMemo);
+
+  if(newAmount === null) return;
+
+  db.collection("dates").doc(id).update({
+    amount: Number(newAmount),
+    memo: newMemo || ""
+  });
+}
+
+function del(id){
+  if(confirm("削除する？")){
+    db.collection("dates").doc(id).delete();
+  }
+}
+</script>
+
+</body>
+</html>
